@@ -29,6 +29,7 @@ import com.limelight.binding.input.advance_setting.ai.CrownAiProfileMemory
 import com.limelight.binding.input.capture.InputCaptureManager
 import com.limelight.binding.input.capture.InputCaptureProvider
 import com.limelight.binding.input.touch.AbsoluteTouchContext
+import com.limelight.binding.input.touchpad.HardwareTouchpadDetector
 import com.limelight.binding.input.touchpad.ScreenDs5Touchpad
 import com.limelight.binding.input.touchpad.TouchpadPointerSpeed
 import com.limelight.binding.input.touch.NativeTouchContext
@@ -658,6 +659,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                 }
             }
         )
+        cursorServiceManager.setHardwareTouchpadPresent(HardwareTouchpadDetector.hasTouchpad())
 
         streamView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) {

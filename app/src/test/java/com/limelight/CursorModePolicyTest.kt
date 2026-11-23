@@ -68,6 +68,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = true,
                 nativePointerEnabled = true,
                 touchpadEnabled = false,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = false,
                 hasCursorOverlay = true,
                 externalDisplayActive = true
@@ -81,6 +82,7 @@ class CursorModePolicyTest {
             nativePointerSupported = true,
             nativePointerEnabled = false,
             touchpadEnabled = true,
+            hardwareTouchpadPresent = false,
             localCursorEnabled = true,
             hasCursorOverlay = true,
             externalDisplayActive = true
@@ -91,6 +93,7 @@ class CursorModePolicyTest {
                 localModeActive = localModeActive,
                 nativePointerSupported = true,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 nativePointerEnabled = false
             )
@@ -105,6 +108,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = true,
                 nativePointerEnabled = nativePointer,
                 touchpadEnabled = !nativePointer,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 hasCursorOverlay = true,
                 externalDisplayActive = externalDisplayActive
@@ -123,6 +127,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = true,
                 nativePointerEnabled = false,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = false,
                 hasCursorOverlay = true
             )
@@ -132,6 +137,7 @@ class CursorModePolicyTest {
                 localModeActive = true,
                 nativePointerSupported = true,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = false,
                 nativePointerEnabled = false
             )
@@ -145,6 +151,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = true,
                 nativePointerEnabled = false,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 hasCursorOverlay = true
             )
@@ -154,6 +161,7 @@ class CursorModePolicyTest {
                 localModeActive = true,
                 nativePointerSupported = true,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 nativePointerEnabled = false
             )
@@ -167,6 +175,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = true,
                 nativePointerEnabled = false,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 hasCursorOverlay = false
             )
@@ -180,6 +189,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = true,
                 nativePointerEnabled = true,
                 touchpadEnabled = false,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = false,
                 hasCursorOverlay = false
             )
@@ -189,6 +199,7 @@ class CursorModePolicyTest {
                 localModeActive = true,
                 nativePointerSupported = true,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 nativePointerEnabled = true
             )
@@ -202,6 +213,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = false,
                 nativePointerEnabled = true,
                 touchpadEnabled = false,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = false,
                 hasCursorOverlay = true
             )
@@ -215,6 +227,7 @@ class CursorModePolicyTest {
                 nativePointerSupported = false,
                 nativePointerEnabled = true,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 hasCursorOverlay = true
             )
@@ -224,8 +237,72 @@ class CursorModePolicyTest {
                 localModeActive = true,
                 nativePointerSupported = false,
                 touchpadEnabled = true,
+                hardwareTouchpadPresent = false,
                 localCursorEnabled = true,
                 nativePointerEnabled = true
+            )
+        )
+    }
+
+    @Test
+    fun `hardware touchpad can use local cursor without screen touchpad`() {
+        assertTrue(
+            CursorModePolicy.shouldUseLocalMode(
+                nativePointerSupported = true,
+                nativePointerEnabled = false,
+                touchpadEnabled = false,
+                hardwareTouchpadPresent = true,
+                localCursorEnabled = true,
+                hasCursorOverlay = true
+            )
+        )
+        assertTrue(
+            CursorModePolicy.shouldRenderTouchpadOverlay(
+                localModeActive = true,
+                nativePointerSupported = true,
+                touchpadEnabled = false,
+                hardwareTouchpadPresent = true,
+                localCursorEnabled = true,
+                nativePointerEnabled = false
+            )
+        )
+    }
+
+    @Test
+    fun `hardware touchpad local cursor requires overlay and preference`() {
+        assertFalse(
+            CursorModePolicy.shouldUseLocalMode(
+                nativePointerSupported = true,
+                nativePointerEnabled = false,
+                touchpadEnabled = false,
+                hardwareTouchpadPresent = true,
+                localCursorEnabled = true,
+                hasCursorOverlay = false
+            )
+        )
+        assertFalse(
+            CursorModePolicy.shouldUseLocalMode(
+                nativePointerSupported = true,
+                nativePointerEnabled = false,
+                touchpadEnabled = false,
+                hardwareTouchpadPresent = true,
+                localCursorEnabled = false,
+                hasCursorOverlay = true
+            )
+        )
+    }
+
+    @Test
+    fun `hardware touchpad local cursor is disabled on external display`() {
+        assertFalse(
+            CursorModePolicy.shouldUseLocalMode(
+                nativePointerSupported = true,
+                nativePointerEnabled = false,
+                touchpadEnabled = false,
+                hardwareTouchpadPresent = true,
+                localCursorEnabled = true,
+                hasCursorOverlay = true,
+                externalDisplayActive = true
             )
         )
     }

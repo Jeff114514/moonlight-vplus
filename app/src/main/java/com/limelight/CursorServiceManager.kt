@@ -8,6 +8,7 @@ import android.util.LruCache
 import android.view.Gravity
 import android.view.PointerIcon
 import android.widget.FrameLayout
+import com.limelight.binding.input.touch.LocalCursorRenderer
 import com.limelight.binding.input.touch.RelativeTouchContext
 import com.limelight.binding.input.touch.TouchContext
 import com.limelight.nvstream.jni.MoonBridge
@@ -82,11 +83,44 @@ class CursorServiceManager(
     private var loggedUnsupportedHost = false
     private var cursorUpdateTimeout: Runnable? = null
     private var externalDisplayActive = false
+    private var hardwareTouchpadPresent = false
+    private var hardwareTouchpadRenderer: LocalCursorRenderer? = null
 
     fun setExternalDisplayActive(active: Boolean) {
         if (externalDisplayActive == active) return
         externalDisplayActive = active
         refreshCursorMode()
+    }
+
+    fun setHardwareTouchpadPresent(present: Boolean) {
+        if (hardwareTouchpadPresent == present) return
+        hardwareTouchpadPresent = present
+
+        if (present && cursorOverlay != null) {
+            val width = streamView.width.takeIf { it > 0 } ?: streamWidth
+            val height = streamView.height.takeIf { it > 0 } ?: streamHeight
+            val renderer = hardwareTouchpadRenderer
+            if (renderer == null) {
+                hardwareTouchpadRenderer = LocalCursorRenderer(cursorOverlay, width, height)
+            } else {
+                renderer.setViewDimensions(width, height)
+            }
+        } else {
+            hardwareTouchpadRenderer?.let {
+                it.hide()
+                it.destroy()
+            }
+            hardwareTouchpadRenderer = null
+        }
+
+        refreshCursorMode()
+    }
+
+    fun moveHardwareTouchpadCursor(deltaX: Float, deltaY: Float): FloatArray? {
+        val renderer = hardwareTouchpadRenderer ?: return null
+        if (!shouldRenderOverlay()) return null
+        renderer.updateCursorPosition(deltaX, deltaY)
+        return renderer.getCursorAbsolutePosition()
     }
 
     fun initializeLocalCursorRenderers(width: Int, height: Int) {
@@ -98,6 +132,16 @@ class CursorServiceManager(
                 context.setEnableLocalCursorRendering(shouldRenderOverlay())
             }
         }
+
+        if (hardwareTouchpadPresent) {
+            val renderer = hardwareTouchpadRenderer
+            if (renderer == null) {
+                hardwareTouchpadRenderer = LocalCursorRenderer(cursorOverlay, width, height)
+            } else {
+                renderer.setViewDimensions(width, height)
+            }
+            setHardwareTouchpadRendererVisible(shouldRenderOverlay())
+        }
     }
 
     fun destroyLocalCursorRenderers() {
@@ -106,6 +150,11 @@ class CursorServiceManager(
                 context.destroyLocalCursorRenderer()
             }
         }
+        hardwareTouchpadRenderer?.let {
+            it.hide()
+            it.destroy()
+        }
+        hardwareTouchpadRenderer = null
     }
 
     fun refreshCursorMode() {
@@ -265,6 +314,7 @@ class CursorServiceManager(
             nativePointerSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
             nativePointerEnabled = prefConfig.usesSystemMousePointer,
             touchpadEnabled = prefConfig.touchscreenTrackpad,
+            hardwareTouchpadPresent = hardwareTouchpadPresent,
             localCursorEnabled = prefConfig.enableLocalCursorRendering,
             hasCursorOverlay = cursorOverlay != null,
             externalDisplayActive = externalDisplayActive
@@ -276,6 +326,7 @@ class CursorServiceManager(
             localModeActive = localModeActive,
             nativePointerSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
             touchpadEnabled = prefConfig.touchscreenTrackpad,
+            hardwareTouchpadPresent = hardwareTouchpadPresent,
             localCursorEnabled = prefConfig.enableLocalCursorRendering,
             nativePointerEnabled = prefConfig.usesSystemMousePointer
         )
@@ -364,6 +415,13 @@ class CursorServiceManager(
             if (context is RelativeTouchContext) {
                 context.setEnableLocalCursorRendering(enabled)
             }
+        }
+        setHardwareTouchpadRendererVisible(enabled)
+    }
+
+    private fun setHardwareTouchpadRendererVisible(visible: Boolean) {
+        hardwareTouchpadRenderer?.let {
+            if (visible) it.show() else it.hide()
         }
     }
 
@@ -543,6 +601,7 @@ internal object CursorModePolicy {
         nativePointerSupported: Boolean,
         nativePointerEnabled: Boolean,
         touchpadEnabled: Boolean,
+        hardwareTouchpadPresent: Boolean,
         localCursorEnabled: Boolean,
         hasCursorOverlay: Boolean,
         externalDisplayActive: Boolean = false
@@ -554,7 +613,8 @@ internal object CursorModePolicy {
         if (externalDisplayActive) return false
 
         val nativePointer = nativePointerSupported && nativePointerEnabled
-        val touchpadOverlay = touchpadEnabled && localCursorEnabled && hasCursorOverlay
+        val touchpadOverlay = (touchpadEnabled || hardwareTouchpadPresent) &&
+                localCursorEnabled && hasCursorOverlay
         return nativePointer || touchpadOverlay
     }
 
@@ -562,11 +622,12 @@ internal object CursorModePolicy {
         localModeActive: Boolean,
         nativePointerSupported: Boolean,
         touchpadEnabled: Boolean,
+        hardwareTouchpadPresent: Boolean,
         localCursorEnabled: Boolean,
         nativePointerEnabled: Boolean
     ): Boolean {
-        return localModeActive && touchpadEnabled && localCursorEnabled &&
-                !(nativePointerSupported && nativePointerEnabled)
+        return localModeActive && (touchpadEnabled || hardwareTouchpadPresent) &&
+                localCursorEnabled && !(nativePointerSupported && nativePointerEnabled)
     }
 }
 
