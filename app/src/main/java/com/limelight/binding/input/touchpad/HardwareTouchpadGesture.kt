@@ -29,6 +29,7 @@ internal class HardwareTouchpadGesture(
     private var moving = false
     private var scrolling = false
     private var twoFingerTapCandidate = false
+    private var tapSuppressed = false
     private var moveDistance = 0f
     private var scrollDistance = 0f
 
@@ -42,6 +43,7 @@ internal class HardwareTouchpadGesture(
         moving = false
         scrolling = false
         twoFingerTapCandidate = false
+        tapSuppressed = false
         moveDistance = 0f
         scrollDistance = 0f
     }
@@ -77,6 +79,15 @@ internal class HardwareTouchpadGesture(
         }
 
         if (scrolling) {
+            // The two-finger scroll ended because one finger lifted. Re-arm
+            // cursor movement through the normal dead-zone from the current
+            // position instead of freezing until every finger is up.
+            scrolling = false
+            moving = false
+            moveDistance = 0f
+            startX = x
+            startY = y
+            tapSuppressed = true
             return Output()
         }
 
@@ -109,7 +120,7 @@ internal class HardwareTouchpadGesture(
     fun up(timeMs: Long, x: Float, y: Float): Output {
         val elapsed = timeMs - startTime
         val withinSlop = hypot(x - startX, y - startY) <= tapSlop
-        val click = when {
+        val click = !tapSuppressed && when {
             maxPointers >= 2 -> twoFingerTapCandidate && !moving && !scrolling && elapsed <= tapTimeoutMs
             maxPointers == 1 -> !moving && !scrolling && elapsed <= tapTimeoutMs && withinSlop
             else -> false
@@ -134,6 +145,7 @@ internal class HardwareTouchpadGesture(
         moving = false
         scrolling = false
         twoFingerTapCandidate = false
+        tapSuppressed = false
         moveDistance = 0f
         scrollDistance = 0f
     }

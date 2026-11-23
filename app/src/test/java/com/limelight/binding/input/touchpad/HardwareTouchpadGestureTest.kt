@@ -83,6 +83,34 @@ class HardwareTouchpadGestureTest {
     }
 
     @Test
+    fun `two finger scroll then one finger move resumes cursor`() {
+        val gesture = HardwareTouchpadGesture()
+        gesture.down(0, 0f, 0f)
+        gesture.pointerDown(10, 50f, 50f)
+        gesture.move(20, 2, 50f, 70f)
+        gesture.move(30, 2, 50f, 90f)
+        // Second finger lifts; ACTION_POINTER_UP reports the remaining pointer.
+        gesture.pointerUp(40, 0f, 0f)
+        gesture.move(50, 1, 10f, 0f)
+        val out = gesture.move(60, 1, 40f, 0f)
+        assertEquals(30f, out.moveX)
+        assertEquals(0f, out.moveY)
+    }
+
+    @Test
+    fun `two finger scroll then one finger lift does not click`() {
+        val gesture = HardwareTouchpadGesture()
+        gesture.down(0, 0f, 0f)
+        gesture.pointerDown(10, 50f, 50f)
+        gesture.move(20, 2, 50f, 70f)
+        gesture.pointerUp(30, 0f, 0f)
+        gesture.move(40, 1, 10f, 0f)
+        val out = gesture.up(50, 10f, 0f)
+        assertFalse(out.leftClick)
+        assertFalse(out.rightClick)
+    }
+
+    @Test
     fun `cancel clears pending click`() {
         val gesture = HardwareTouchpadGesture()
         gesture.down(0, 10f, 10f)
