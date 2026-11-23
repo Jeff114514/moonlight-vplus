@@ -1,0 +1,16 @@
+package com.limelight.binding.input.touchpad
+
+import kotlin.math.roundToInt
+
+/** Converts raw touchpad surface movement into device-range-independent scroll units. */
+internal object HardwareTouchpadScroll {
+    const val SURFACE_UNITS = 1000f
+
+    fun normalizedUnits(delta: Float, rangeSize: Float): Int {
+        if (rangeSize <= 0f || delta == 0f) {
+            return 0
+        }
+        return (delta / rangeSize * SURFACE_UNITS).roundToInt()
+            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+    }
+}
