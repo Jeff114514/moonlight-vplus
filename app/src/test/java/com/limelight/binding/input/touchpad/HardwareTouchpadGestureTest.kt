@@ -71,6 +71,18 @@ class HardwareTouchpadGestureTest {
     }
 
     @Test
+    fun `two finger tap with separated fingers emits right click`() {
+        val gesture = HardwareTouchpadGesture()
+        gesture.down(0, 10f, 10f)
+        gesture.pointerDown(20, 70f, 70f)
+        // ACTION_POINTER_UP reports the average of the remaining pointers.
+        gesture.pointerUp(80, 10f, 10f)
+        val out = gesture.up(100, 10f, 10f)
+        assertTrue(out.rightClick)
+        assertFalse(out.leftClick)
+    }
+
+    @Test
     fun `cancel clears pending click`() {
         val gesture = HardwareTouchpadGesture()
         gesture.down(0, 10f, 10f)

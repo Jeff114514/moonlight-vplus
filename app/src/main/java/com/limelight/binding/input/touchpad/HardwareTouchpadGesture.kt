@@ -94,9 +94,12 @@ internal class HardwareTouchpadGesture(
 
     fun pointerUp(timeMs: Long, x: Float, y: Float): Output {
         if (maxPointers >= 2) {
+            // Do not compare the remaining finger with the two-finger average:
+            // normally spaced fingers are far from that average and would
+            // suppress every right click. Movement below scrollStart still
+            // counts as a tap, matching the threshold used for one finger.
             twoFingerTapCandidate = !moving && !scrolling &&
-                timeMs - startTime <= tapTimeoutMs &&
-                hypot(x - lastX, y - lastY) <= tapSlop
+                timeMs - startTime <= tapTimeoutMs
             lastX = x
             lastY = y
         }
