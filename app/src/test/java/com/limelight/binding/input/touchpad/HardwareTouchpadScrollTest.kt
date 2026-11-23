@@ -6,8 +6,8 @@ import org.junit.Test
 class HardwareTouchpadScrollTest {
     @Test
     fun `normalizes delta by device range`() {
-        assertEquals(100, HardwareTouchpadScroll.normalizedUnits(100f, 1000f))
-        assertEquals(-50, HardwareTouchpadScroll.normalizedUnits(-50f, 1000f))
+        assertEquals(20, HardwareTouchpadScroll.normalizedUnits(100f, 1000f))
+        assertEquals(-10, HardwareTouchpadScroll.normalizedUnits(-50f, 1000f))
     }
 
     @Test

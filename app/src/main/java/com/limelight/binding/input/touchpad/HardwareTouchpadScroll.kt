@@ -4,7 +4,9 @@ import kotlin.math.roundToInt
 
 /** Converts raw touchpad surface movement into device-range-independent scroll units. */
 internal object HardwareTouchpadScroll {
-    const val SURFACE_UNITS = 1000f
+    // TouchpadScrollScaler already multiplies by 5; 200 keeps a full-surface
+    // two-finger swipe near a handful of wheel notches at the default speed.
+    const val SURFACE_UNITS = 200f
 
     fun normalizedUnits(delta: Float, rangeSize: Float): Int {
         if (rangeSize <= 0f || delta == 0f) {
