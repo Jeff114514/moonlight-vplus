@@ -189,6 +189,7 @@ class TouchInputHandler(private val game: Game) {
         }
 
         if (!BuildConfig.ROOT_BUILD && game.prefConfig.enableLocalCursorRendering &&
+            !game.prefConfig.usesSystemMousePointer &&
             !hasStylusTool &&
             NonRootTouchpadHandler.isHardwareTouchpadEvent(event)) {
             hardwareTouchpadHandler.handleMotionEvent(event, game.conn)
@@ -344,6 +345,17 @@ class TouchInputHandler(private val game: Game) {
                 if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
                     game.conn?.sendMouseHighResScroll((event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt().toShort())
                     game.conn?.sendMouseHighResHScroll((event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).toInt().toShort())
+                } else if (event.actionMasked == MotionEvent.ACTION_MOVE ||
+                    event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
+                ) {
+                    val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    val horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                    if (vertical != 0f) {
+                        game.conn?.sendMouseHighResScroll((vertical * 120).toInt().toShort())
+                    }
+                    if (horizontal != 0f) {
+                        game.conn?.sendMouseHighResHScroll((horizontal * 120).toInt().toShort())
+                    }
                 }
 
                 navigationButtons.update(buttonState)
@@ -1654,9 +1666,8 @@ class TouchInputHandler(private val game: Game) {
 
     fun setEnhancedTouch(enableRelativeTouch: Boolean) {
         game.prefConfig.enableEnhancedTouch = enableRelativeTouch
-        if (game.prefConfig.enableEnhancedTouch) {
-            game.prefConfig.enableNativeMousePointer = false
-        }
+        // Enhanced screen multi-touch and the native external pointer are
+        // independent: keep the native pointer when toggling screen touch.
     }
 
     private fun scaleRelativeTouchpadDelta(event: MotionEvent, deltaX: Float, deltaY: Float): Pair<Short, Short> {

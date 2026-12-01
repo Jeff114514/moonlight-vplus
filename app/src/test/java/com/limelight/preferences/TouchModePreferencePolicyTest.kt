@@ -2,6 +2,7 @@ package com.limelight.preferences
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TouchModePreferencePolicyTest {
@@ -55,6 +56,20 @@ class TouchModePreferencePolicyTest {
             assertEquals(preset, TouchModePreferencePolicy.presetFor(preset.toState()))
             assertEquals(preset, TouchModePreset.fromPreferenceValue(preset.preferenceValue))
         }
+    }
+
+    @Test
+    fun `native pointer keeps enhanced screen multi touch`() {
+        val state = TouchModePreferencePolicy.resolve(
+            hasTouchscreen = true,
+            enhancedTouch = false,
+            touchscreenTrackpad = false,
+            nativeMousePointer = true,
+            screenDs5Touchpad = false
+        )
+        assertTrue(state.enhancedTouch)
+        assertTrue(state.nativeMousePointer)
+        assertEquals(TouchModePreset.NATIVE, TouchModePreferencePolicy.presetFor(state))
     }
 
     @Test

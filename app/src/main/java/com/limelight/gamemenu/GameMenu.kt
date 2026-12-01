@@ -68,7 +68,6 @@ import com.limelight.binding.input.KeyboardTranslator
 import com.limelight.binding.input.MenuAxisNavigationState
 import com.limelight.binding.input.advance_setting.KeyboardKeyPickerController
 import com.limelight.binding.input.advance_setting.config.PageConfigController
-import com.limelight.binding.input.touchpad.HardwareTouchpadDetector
 import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.http.NvApp
 import com.limelight.perfhud.PerfHudDensity
@@ -815,30 +814,26 @@ class GameMenu(
             )
         }
 
-        if (shouldShowLocalCursorOption(
-                touchscreenTrackpad = isTouchscreenTrackpad,
-                localCursorEnabled = game.prefConfig.enableLocalCursorRendering,
-                hardwareTouchpadPresent = HardwareTouchpadDetector.hasTouchpad()
+        // Show this in every touch mode: it drives both the on-screen
+        // trackpad and a hardware touchpad, and hiding it made the setting
+        // undiscoverable in direct-touch mode.
+        val localCursorToggleAction = Runnable { toggleLocalCursorRendering() }
+        touchModeOptionsList.add(
+            MenuOption(
+                label = getString(R.string.game_menu_local_cursor_rendering),
+                isWithGameFocus = false,
+                runnable = localCursorToggleAction,
+                iconKey = null,
+                isShowIcon = false,
+                isKeepDialog = true,
+                subtitle = getString(R.string.summary_local_cursor_rendering),
+                inlineControl = InlineControl.Toggle(
+                    checked = game.prefConfig.enableLocalCursorRendering,
+                    toggleAction = localCursorToggleAction
+                ),
+                presentation = GameMenuOptionPresentation.COMPATIBLE_ACTION
             )
-        ) {
-            val localCursorToggleAction = Runnable { toggleLocalCursorRendering() }
-            touchModeOptionsList.add(
-                MenuOption(
-                    label = getString(R.string.game_menu_local_cursor_rendering),
-                    isWithGameFocus = false,
-                    runnable = localCursorToggleAction,
-                    iconKey = null,
-                    isShowIcon = false,
-                    isKeepDialog = true,
-                    subtitle = getString(R.string.summary_local_cursor_rendering),
-                    inlineControl = InlineControl.Toggle(
-                        checked = game.prefConfig.enableLocalCursorRendering,
-                        toggleAction = localCursorToggleAction
-                    ),
-                    presentation = GameMenuOptionPresentation.COMPATIBLE_ACTION
-                )
-            )
-        }
+        )
 
         touchModeOptionsList.add(
             MenuOption(
@@ -970,10 +965,10 @@ class GameMenu(
                 runnable = Runnable {
                     game.screenDs5Touchpad.setEnabled(false)
                     game.prefConfig.enableNativeMousePointer = true
-                    game.prefConfig.enableEnhancedTouch = false
+                    game.prefConfig.enableEnhancedTouch = true
                     game.setTouchMode(false)
                     game.enableNativeMousePointer(true)
-                    updateEnhancedTouchSetting(false)
+                    updateEnhancedTouchSetting(true)
                     updateTouchModeSetting(false)
                     persistTouchModeSelection(TouchModePreset.NATIVE)
                 },

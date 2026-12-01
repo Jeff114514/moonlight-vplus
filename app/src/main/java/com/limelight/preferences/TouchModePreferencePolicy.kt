@@ -38,7 +38,9 @@ internal enum class TouchModePreset(val preferenceValue: String) {
             screenDs5Touchpad = false
         )
         NATIVE -> TouchModePreferenceState(
-            enhancedTouch = false,
+            // Native pointer controls external mice/touchpads only; the
+            // screen keeps enhanced multi-touch so both can be used together.
+            enhancedTouch = true,
             touchscreenTrackpad = false,
             nativeMousePointer = true,
             screenDs5Touchpad = false
@@ -69,7 +71,7 @@ internal object TouchModePreferencePolicy {
         }
 
         return TouchModePreferenceState(
-            enhancedTouch = enhancedTouch ?: false,
+            enhancedTouch = if (nativeMousePointer == true) true else (enhancedTouch ?: false),
             touchscreenTrackpad = touchscreenTrackpad ?: false,
             nativeMousePointer = nativeMousePointer ?: false,
             screenDs5Touchpad = screenDs5Touchpad ?: false
