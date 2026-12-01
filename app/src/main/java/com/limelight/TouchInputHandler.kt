@@ -1665,9 +1665,10 @@ class TouchInputHandler(private val game: Game) {
     }
 
     fun setEnhancedTouch(enableRelativeTouch: Boolean) {
-        game.prefConfig.enableEnhancedTouch = enableRelativeTouch
-        // Enhanced screen multi-touch and the native external pointer are
-        // independent: keep the native pointer when toggling screen touch.
+        // Native external pointer and enhanced screen multi-touch coexist;
+        // a stored classic-touch value must not disable multi-touch here.
+        game.prefConfig.enableEnhancedTouch = enableRelativeTouch ||
+            game.prefConfig.enableNativeMousePointer
     }
 
     private fun scaleRelativeTouchpadDelta(event: MotionEvent, deltaX: Float, deltaY: Float): Pair<Short, Short> {
