@@ -68,6 +68,7 @@ import com.limelight.binding.input.KeyboardTranslator
 import com.limelight.binding.input.MenuAxisNavigationState
 import com.limelight.binding.input.advance_setting.KeyboardKeyPickerController
 import com.limelight.binding.input.advance_setting.config.PageConfigController
+import com.limelight.binding.input.touchpad.HardwareTouchpadDetector
 import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.http.NvApp
 import com.limelight.perfhud.PerfHudDensity
@@ -814,7 +815,12 @@ class GameMenu(
             )
         }
 
-        if (isTouchscreenTrackpad) {
+        if (shouldShowLocalCursorOption(
+                touchscreenTrackpad = isTouchscreenTrackpad,
+                localCursorEnabled = game.prefConfig.enableLocalCursorRendering,
+                hardwareTouchpadPresent = HardwareTouchpadDetector.hasTouchpad()
+            )
+        ) {
             val localCursorToggleAction = Runnable { toggleLocalCursorRendering() }
             touchModeOptionsList.add(
                 MenuOption(
