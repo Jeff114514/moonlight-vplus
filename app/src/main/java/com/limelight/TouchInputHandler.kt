@@ -342,20 +342,12 @@ class TouchInputHandler(private val game: Game) {
                     }
                 }
 
-                if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-                    game.conn?.sendMouseHighResScroll((event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt().toShort())
-                    game.conn?.sendMouseHighResHScroll((event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).toInt().toShort())
-                } else if (event.actionMasked == MotionEvent.ACTION_MOVE ||
+                if (event.actionMasked == MotionEvent.ACTION_SCROLL ||
+                    event.actionMasked == MotionEvent.ACTION_MOVE ||
                     event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
                 ) {
-                    val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                    val horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                    if (vertical != 0f) {
-                        game.conn?.sendMouseHighResScroll((vertical * 120).toInt().toShort())
-                    }
-                    if (horizontal != 0f) {
-                        game.conn?.sendMouseHighResHScroll((horizontal * 120).toInt().toShort())
-                    }
+                    logPointerEvent(event, "native")
+                    forwardScrollAxes(event)
                 }
 
                 navigationButtons.update(buttonState)
@@ -446,20 +438,12 @@ class TouchInputHandler(private val game: Game) {
                     }
                 }
 
-                if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-                    game.conn?.sendMouseHighResScroll((event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt().toShort())
-                    game.conn?.sendMouseHighResHScroll((event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).toInt().toShort())
-                } else if (event.actionMasked == MotionEvent.ACTION_MOVE ||
+                if (event.actionMasked == MotionEvent.ACTION_SCROLL ||
+                    event.actionMasked == MotionEvent.ACTION_MOVE ||
                     event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
                 ) {
-                    val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                    val horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                    if (vertical != 0f) {
-                        game.conn?.sendMouseHighResScroll((vertical * 120).toInt().toShort())
-                    }
-                    if (horizontal != 0f) {
-                        game.conn?.sendMouseHighResHScroll((horizontal * 120).toInt().toShort())
-                    }
+                    logPointerEvent(event, "pointer")
+                    forwardScrollAxes(event)
                 }
 
                 if (changedButtons and MotionEvent.BUTTON_PRIMARY != 0) {
@@ -1669,6 +1653,59 @@ class TouchInputHandler(private val game: Game) {
         // a stored classic-touch value must not disable multi-touch here.
         game.prefConfig.enableEnhancedTouch = enableRelativeTouch ||
             game.prefConfig.enableNativeMousePointer
+    }
+
+    private fun scrollAxisTotal(event: MotionEvent, axis: Int): Float {
+        // Batched MotionEvents carry most of a precision touchpad's scroll
+        // delta in the historical samples; the current sample is often zero.
+        var total = event.getAxisValue(axis)
+        for (i in 0 until event.historySize) {
+            total += event.getHistoricalAxisValue(axis, i)
+        }
+        return total
+    }
+
+    private fun forwardScrollAxes(event: MotionEvent) {
+        val vertical = scrollAxisTotal(event, MotionEvent.AXIS_VSCROLL)
+        if (vertical != 0f) {
+            val units = (vertical * 120f).roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            if (units.toInt() != 0) {
+                LimeLog.info(
+                    "Scroll event: v=$vertical units=$units src=${event.source} action=${event.actionMasked}"
+                )
+                game.conn?.sendMouseHighResScroll(units)
+            }
+        }
+        val horizontal = scrollAxisTotal(event, MotionEvent.AXIS_HSCROLL)
+        if (horizontal != 0f) {
+            val units = (horizontal * 120f).roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            if (units.toInt() != 0) {
+                LimeLog.info(
+                    "Scroll event: h=$horizontal units=$units src=${event.source} action=${event.actionMasked}"
+                )
+                game.conn?.sendMouseHighResHScroll(units)
+            }
+        }
+    }
+
+    private fun logPointerEvent(event: MotionEvent, tag: String) {
+        if (event.pointerCount < 2 &&
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL) == 0f &&
+            event.getAxisValue(MotionEvent.AXIS_HSCROLL) == 0f
+        ) {
+            return
+        }
+        val tool = if (event.pointerCount > 0) event.getToolType(0) else -1
+        LimeLog.info(
+            "Pointer[$tag]: src=${event.source} action=${event.actionMasked}" +
+                " pointers=${event.pointerCount} tool=$tool" +
+                " v=${event.getAxisValue(MotionEvent.AXIS_VSCROLL)}" +
+                " h=${event.getAxisValue(MotionEvent.AXIS_HSCROLL)}" +
+                " rx=${event.getAxisValue(MotionEvent.AXIS_RELATIVE_X)}" +
+                " ry=${event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)}"
+        )
     }
 
     private fun scaleRelativeTouchpadDelta(event: MotionEvent, deltaX: Float, deltaY: Float): Pair<Short, Short> {
