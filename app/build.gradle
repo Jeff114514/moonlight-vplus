@@ -86,7 +86,7 @@ android {
         ndk.debugSymbolLevel = 'FULL'
 
         ndk {
-            def supportedAbis = ['arm64-v8a', 'armeabi-v7a']
+            def supportedAbis = ['arm64-v8a']
             if (enableX86TestAbi) {
                 supportedAbis += 'x86'
             }
@@ -234,11 +234,13 @@ android {
             }
         }
         touchpad {
-            initWith debug
+            // Release-based so the APK has no android:testOnly/debuggable
+            // flag, which device installers reject as a "non-release build".
+            initWith release
             applicationIdSuffix ".touchpad"
             versionNameSuffix "-tp"
             signingConfig signingConfigs.debug
-            matchingFallbacks = ['debug']
+            matchingFallbacks = ['release']
             resValue "string", "app_label", "Moonlight V+ 触控板"
             resValue "string", "app_label_root", "Moonlight V+ 触控板 (Root)"
         }
