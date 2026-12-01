@@ -196,6 +196,13 @@ class TouchInputHandler(private val game: Game) {
             return true
         }
 
+        if (!BuildConfig.ROOT_BUILD && game.prefConfig.usesSystemMousePointer &&
+            !hasStylusTool &&
+            NonRootTouchpadHandler.isHardwareTouchpadEvent(event) &&
+            hardwareTouchpadHandler.handleScrollOnly(event, game.conn)) {
+            return true
+        }
+
         if (!BuildConfig.ROOT_BUILD && game.prefConfig.optimizeHardwareTouchpad &&
             !hasStylusTool &&
             NonRootTouchpadHandler.isHardwareTouchpadEvent(event)) {

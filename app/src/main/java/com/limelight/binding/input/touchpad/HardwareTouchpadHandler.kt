@@ -111,8 +111,77 @@ internal class HardwareTouchpadHandler(
         return true
     }
 
-    fun cancel(conn: NvConnection?) {
-        gesture.cancel()
+    /**
+     * Native-pointer mode still needs client-side two-finger scrolling: the
+     * hardware reports raw multi-touch, not wheel axes. Returns true when the
+     * event was consumed for scrolling, false when the caller should keep
+     * processing it (one-finger movement, buttons, tap).
+     */
+    fun handleScrollOnly(event: MotionEvent, conn: NvConnection?): Boolean {
+        if (!NonRootTouchpadHandler.isHardwareTouchpadEvent(event)) {
+            return false
+        }
+        if (conn == null) {
+            cancel(null)
+            return false
+        }
+        if (!game.inputCaptureProvider.isCapturingActive()) {
+            cancel(conn)
+            return false
+        }
+
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerIds.clear()
+                activePointerIds.add(event.getPointerId(event.actionIndex))
+                resetGestureMotion()
+                val (x, y) = averagePosition(event, -1)
+                gesture.down(event.eventTime, x, y)
+                false
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                activePointerIds.add(event.getPointerId(event.actionIndex))
+                val (x, y) = averagePosition(event, -1)
+                gesture.pointerDown(event.eventTime, x, y)
+                true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                syncActivePointers(event)
+                val (x, y) = averagePosition(event, -1)
+                val output = gesture.move(event.eventTime, event.pointerCount, x, y)
+                if (output.scrollX != 0f || output.scrollY != 0f) {
+                    sendScroll(event, output.scrollX, output.scrollY, conn)
+                }
+                event.pointerCount >= 2
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                activePointerIds.remove(event.getPointerId(event.actionIndex))
+                val (x, y) = averagePosition(event, event.actionIndex)
+                gesture.pointerUp(event.eventTime, x, y)
+                event.pointerCount > 2
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val (x, y) = averagePosition(event, -1)
+                gesture.up(event.eventTime, x, y)
+                activePointerIds.clear()
+                resetGestureMotion()
+                false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                cancel(conn)
+                false
+            }
+
+            else -> false
+        }
+    }
+
+    fun cancel(conn: NvConnection?) {        gesture.cancel()
         activePointerIds.clear()
         scrollScalerX.reset()
         scrollScalerY.reset()
