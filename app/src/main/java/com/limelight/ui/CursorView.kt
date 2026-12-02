@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -26,6 +27,9 @@ class CursorView : View {
     private var cursorY = -100f
     private var inputWantsCursor = false
     private var hostCursorVisible = false
+    private var surfaceCursor: SurfaceCursorOverlay? = null
+    private var surfaceCursorActive = false
+    private var lastSurfaceCursorAttempt = 0L
     private val paint = Paint()
 
     constructor(context: Context) : super(context) {
@@ -59,10 +63,25 @@ class CursorView : View {
      * 设置网络光标 (收到 UDP 包时调用)
      */
     fun setCursorBitmap(bitmap: Bitmap?, hotX: Int, hotY: Int) {
+        if (cursorBitmap === bitmap && pivotX == hotX.toFloat() && pivotY == hotY.toFloat()) {
+            return
+        }
         this.cursorBitmap = bitmap
         this.pivotX = hotX.toFloat()
         this.pivotY = hotY.toFloat()
-        invalidate()
+
+        if (syncSurfaceCursor()) {
+            return
+        }
+
+        val width = bitmap?.width ?: 1
+        val height = bitmap?.height ?: 1
+        invalidate(
+            (cursorX - width - 4).toInt().coerceAtLeast(0),
+            (cursorY - height - 4).toInt().coerceAtLeast(0),
+            (cursorX + width + 4).toInt().coerceAtMost(this.width),
+            (cursorY + height + 4).toInt().coerceAtMost(this.height)
+        )
     }
 
     /**
@@ -70,13 +89,49 @@ class CursorView : View {
      */
     fun resetToDefault() {
         this.cursorBitmap = null // 清空网络图片，触发 onDraw 里的回退逻辑
-        invalidate()
+        if (!syncSurfaceCursor()) {
+            invalidate()
+        }
     }
 
     fun updateCursorPosition(x: Float, y: Float) {
+        val oldX = cursorX
+        val oldY = cursorY
         this.cursorX = x
         this.cursorY = y
-        invalidate()
+
+        val overlay = surfaceCursor
+        if (overlay != null && surfaceCursorActive) {
+            overlay.moveTo(x - effectiveHotspotX(), y - effectiveHotspotY())
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastSurfaceCursorAttempt >= SURFACE_CURSOR_RETRY_MS) {
+                lastSurfaceCursorAttempt = now
+                if (syncSurfaceCursor()) {
+                    return
+                }
+            }
+        }
+
+        // The overlay spans the whole stream; invalidating only the union of
+        // the old and new cursor rectangles avoids redrawing a full-screen
+        // transparent layer for every touchpad sample.
+        val bitmap = cursorBitmap ?: defaultCursorBitmap
+        val width = bitmap?.width ?: 1
+        val height = bitmap?.height ?: 1
+        val pad = 4f
+        val left = minOf(oldX, x) - width - pad
+        val top = minOf(oldY, y) - height - pad
+        val right = maxOf(oldX, x) + width + pad
+        val bottom = maxOf(oldY, y) + height + pad
+        invalidate(
+            left.toInt().coerceAtLeast(0),
+            top.toInt().coerceAtLeast(0),
+            right.toInt().coerceAtMost(this.width),
+            bottom.toInt().coerceAtMost(this.height)
+        )
     }
 
     fun show() {
@@ -92,15 +147,30 @@ class CursorView : View {
     fun setHostCursorVisible(visible: Boolean) {
         hostCursorVisible = visible
         updateVisibility()
-        invalidate()
+        if (!surfaceCursorActive) {
+            invalidate()
+        }
     }
 
     private fun updateVisibility() {
-        visibility = if (inputWantsCursor && hostCursorVisible) VISIBLE else GONE
+        val target = inputWantsCursor && hostCursorVisible
+        val overlay = surfaceCursor
+        if (overlay != null && surfaceCursorActive) {
+            overlay.setVisible(target)
+            if (visibility != GONE) {
+                visibility = GONE
+            }
+            return
+        }
+        val targetVisibility = if (target) VISIBLE else GONE
+        if (visibility != targetVisibility) {
+            visibility = targetVisibility
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (surfaceCursorActive) return
         if (!inputWantsCursor || !hostCursorVisible) return
 
         val bmpToDraw: Bitmap?
@@ -126,8 +196,54 @@ class CursorView : View {
         }
     }
 
+    override fun onDetachedFromWindow() {
+        surfaceCursor?.release()
+        surfaceCursor = null
+        surfaceCursorActive = false
+        lastSurfaceCursorAttempt = 0L
+        super.onDetachedFromWindow()
+    }
+
+    private fun effectiveHotspotX(): Float = if (cursorBitmap != null) pivotX else defaultPivotX
+
+    private fun effectiveHotspotY(): Float = if (cursorBitmap != null) pivotY else defaultPivotY
+
+    /**
+     * Pushes the current bitmap and position into the SurfaceFlinger layer.
+     * Returns false when the layer is unavailable, so callers fall back to
+     * drawing through the view hierarchy.
+     */
+    private fun syncSurfaceCursor(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        var overlay = surfaceCursor
+        if (overlay == null) {
+            overlay = SurfaceCursorOverlay(this)
+            if (!overlay.createIfNeeded()) {
+                return false
+            }
+            surfaceCursor = overlay
+            surfaceCursorActive = true
+            overlay.moveTo(cursorX - effectiveHotspotX(), cursorY - effectiveHotspotY())
+        } else if (!surfaceCursorActive) {
+            if (!overlay.createIfNeeded()) return false
+            surfaceCursorActive = true
+        }
+
+        val bitmap = cursorBitmap ?: defaultCursorBitmap ?: return false
+        overlay.setBitmap(bitmap)
+        overlay.moveTo(cursorX - effectiveHotspotX(), cursorY - effectiveHotspotY())
+        overlay.setVisible(inputWantsCursor && hostCursorVisible)
+        if (visibility != GONE) {
+            visibility = GONE
+        }
+        return true
+    }
+
     companion object {
         // 默认光标大小 (像素)
         private const val DEFAULT_SIZE = 24
+
+        // Retry attaching the SurfaceFlinger layer while the window is coming up.
+        private const val SURFACE_CURSOR_RETRY_MS = 500L
     }
 }

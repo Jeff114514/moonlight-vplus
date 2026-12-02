@@ -85,6 +85,8 @@ class CursorServiceManager(
     private var externalDisplayActive = false
     private var hardwareTouchpadPresent = false
     private var hardwareTouchpadRenderer: LocalCursorRenderer? = null
+    private var lastShapePixels: ByteArray? = null
+    private var lastRequestedVisible: Boolean? = null
 
     fun setExternalDisplayActive(active: Boolean) {
         if (externalDisplayActive == active) return
@@ -195,9 +197,24 @@ class CursorServiceManager(
     ) {
         if (!connected || !localModeActive || destroyed) return
 
-        val generation = sessionGeneration.get()
         val visible = flags and MoonBridge.LI_CURSOR_UPDATE_FLAG_VISIBLE != 0
         val hasShape = flags and MoonBridge.LI_CURSOR_UPDATE_FLAG_SHAPE != 0
+
+        // The VDD cursor producer assigns a new shape id for every cursor
+        // poll even when the bitmap is unchanged. Decoding and re-applying the
+        // same pixels at 30+ Hz stalls the UI thread and delays local cursor
+        // movement, so identical shapes are dropped here.
+        if (hasShape && bgraPixels != null) {
+            if (lastShapePixels?.contentEquals(bgraPixels) == true &&
+                visible == lastRequestedVisible
+            ) {
+                return
+            }
+            lastShapePixels = bgraPixels.copyOf()
+        }
+        lastRequestedVisible = visible
+
+        val generation = sessionGeneration.get()
 
         try {
             decodeExecutor.execute {
@@ -366,6 +383,8 @@ class CursorServiceManager(
             hostCursorVisible = false
             cursorStateKnown = false
             currentShapeId = null
+            lastShapePixels = null
+            lastRequestedVisible = null
             showPlaceholderSystemCursor()
             updateRelativeCursorRenderers()
             scheduleCursorUpdateTimeout()
@@ -574,6 +593,8 @@ class CursorServiceManager(
         hostCursorVisible = false
         cursorStateKnown = false
         currentShapeId = null
+        lastShapePixels = null
+        lastRequestedVisible = null
         cursorCache.evictAll()
         renderedCursorCache.evictAll()
     }

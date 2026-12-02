@@ -8,6 +8,7 @@ import com.limelight.Game
 import com.limelight.binding.input.touch.TouchpadScrollScaler
 import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.input.MouseButtonPacket
+import kotlin.math.roundToInt
 
 /**
  * Routes a hardware tablet touchpad through the low-latency local cursor and
@@ -29,6 +30,7 @@ internal class HardwareTouchpadHandler(
     private var lastButtonState = 0
     private var physicalButtonUsed = false
     private var hardwareTouchpadReported = false
+    private var contactActive = false
     private var lastAverageX = 0f
     private var lastAverageY = 0f
 
@@ -47,7 +49,7 @@ internal class HardwareTouchpadHandler(
             return true
         }
 
-        if (!game.inputCaptureProvider.isCapturingActive()) {
+        if (!game.inputCaptureProvider.isCapturingEnabled()) {
             cancel(conn)
             return true
         }
@@ -61,6 +63,7 @@ internal class HardwareTouchpadHandler(
             MotionEvent.ACTION_DOWN -> {
                 activePointerIds.clear()
                 activePointerIds.add(event.getPointerId(event.actionIndex))
+                contactActive = true
                 resetGestureMotion()
                 val (x, y) = averagePosition(event, -1)
                 gesture.down(event.eventTime, x, y)
@@ -68,11 +71,18 @@ internal class HardwareTouchpadHandler(
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 activePointerIds.add(event.getPointerId(event.actionIndex))
+                contactActive = true
                 val (x, y) = averagePosition(event, -1)
                 gesture.pointerDown(event.eventTime, x, y)
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (!contactActive) {
+                    // OEM touchpads also deliver plain movement without a
+                    // preceding touch-down; the relative axes carry the delta.
+                    sendMove(event, 0f, 0f, conn)
+                    return true
+                }
                 syncActivePointers(event)
                 val (x, y) = averagePosition(event, -1)
                 val output = gesture.move(event.eventTime, event.pointerCount, x, y)
@@ -92,9 +102,13 @@ internal class HardwareTouchpadHandler(
                 val output = gesture.up(event.eventTime, x, y)
                 applyOutput(event, output, conn)
                 activePointerIds.clear()
+                contactActive = false
             }
 
-            MotionEvent.ACTION_CANCEL -> cancel(conn)
+            MotionEvent.ACTION_CANCEL -> {
+                contactActive = false
+                cancel(conn)
+            }
 
             MotionEvent.ACTION_SCROLL -> sendDirectScroll(event, conn)
 
@@ -102,7 +116,8 @@ internal class HardwareTouchpadHandler(
             MotionEvent.ACTION_BUTTON_RELEASE -> Unit
 
             MotionEvent.ACTION_HOVER_ENTER,
-            MotionEvent.ACTION_HOVER_MOVE,
+            MotionEvent.ACTION_HOVER_MOVE -> sendMove(event, 0f, 0f, conn)
+
             MotionEvent.ACTION_HOVER_EXIT -> Unit
 
             else -> return false
@@ -181,7 +196,9 @@ internal class HardwareTouchpadHandler(
         }
     }
 
-    fun cancel(conn: NvConnection?) {        gesture.cancel()
+    fun cancel(conn: NvConnection?) {
+        gesture.cancel()
+        contactActive = false
         activePointerIds.clear()
         scrollScalerX.reset()
         scrollScalerY.reset()
@@ -223,26 +240,17 @@ internal class HardwareTouchpadHandler(
 
         val (correctedX, correctedY) = game.prefConfig.mouseAxisCorrection.apply(rawX, rawY)
         val speedPercent = game.prefConfig.hardwareTouchpadPointerSpeedPercent
-        val (scaledX, nextRemainderX) = TouchpadPointerSpeed.scaleRelativeDelta(
-            correctedX,
-            remainderX,
-            speedPercent
-        )
-        val (scaledY, nextRemainderY) = TouchpadPointerSpeed.scaleRelativeDelta(
-            correctedY,
-            remainderY,
-            speedPercent
-        )
-        remainderX = nextRemainderX
-        remainderY = nextRemainderY
 
-        if (scaledX == 0 && scaledY == 0) {
-            return
-        }
-
+        // The local cursor keeps sub-pixel precision: truncating every sample
+        // to whole pixels makes slow swipes move in visible steps, while the
+        // system pointer is continuous.
+        val speedScale = speedPercent.coerceIn(
+            com.limelight.preferences.PreferenceConfiguration.MIN_HARDWARE_TOUCHPAD_POINTER_SPEED,
+            com.limelight.preferences.PreferenceConfiguration.MAX_HARDWARE_TOUCHPAD_POINTER_SPEED
+        ) / 100f
         val localPosition = game.cursorServiceManager.moveHardwareTouchpadCursor(
-            scaledX.toFloat(),
-            scaledY.toFloat()
+            correctedX * speedScale,
+            correctedY * speedScale
         )
         val view = game.activeStreamView ?: game.streamView
 
@@ -255,6 +263,24 @@ internal class HardwareTouchpadHandler(
                     view.height.toShort()
                 )
             }
+            return
+        }
+
+        // Network fallback: relative mouse packets are whole counts, so keep
+        // the fractional remainder between samples.
+        val (scaledX, nextRemainderX) = TouchpadPointerSpeed.scaleRelativeDelta(
+            correctedX,
+            remainderX,
+            speedPercent
+        )
+        val (scaledY, nextRemainderY) = TouchpadPointerSpeed.scaleRelativeDelta(
+            correctedY,
+            remainderY,
+            speedPercent
+        )
+        remainderX = nextRemainderX
+        remainderY = nextRemainderY
+        if (scaledX == 0 && scaledY == 0) {
             return
         }
 
@@ -286,8 +312,8 @@ internal class HardwareTouchpadHandler(
     }
 
     private fun sendDirectScroll(event: MotionEvent, conn: NvConnection) {
-        val vertical = (event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt()
-        val horizontal = (event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).toInt()
+        val vertical = (event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).roundToInt()
+        val horizontal = (event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).roundToInt()
         if (vertical != 0) {
             conn.sendMouseHighResScroll(
                 vertical.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()

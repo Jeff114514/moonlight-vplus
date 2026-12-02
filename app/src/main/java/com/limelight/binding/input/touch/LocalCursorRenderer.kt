@@ -69,6 +69,13 @@ class LocalCursorRenderer(
     fun getCursorAbsolutePosition(): FloatArray = floatArrayOf(cursorX, cursorY)
 
     private fun postPosition() {
-        uiHandler.post { cursorView?.updateCursorPosition(cursorX, cursorY) }
+        // Input events are dispatched on the main thread. Updating the view
+        // directly avoids a queued message between the touchpad sample and the
+        // next frame; other threads still bounce through the UI handler.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cursorView?.updateCursorPosition(cursorX, cursorY)
+        } else {
+            uiHandler.post { cursorView?.updateCursorPosition(cursorX, cursorY) }
+        }
     }
 }

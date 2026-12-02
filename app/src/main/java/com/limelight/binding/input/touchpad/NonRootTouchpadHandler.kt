@@ -340,12 +340,35 @@ class NonRootTouchpadHandler(
         private const val MIN_TOUCHPAD_MM = 40
         private const val MAX_TOUCHPAD_MM = 200
 
+        /**
+         * HONOR/Huawei keyboard touchpads report two-finger scrolling as an
+         * ACTION_SCROLL MotionEvent whose source is this vendor-defined value
+         * (vendor class 0x20000 | SOURCE_CLASS_NAVIGATION) instead of
+         * SOURCE_TOUCHPAD or SOURCE_MOUSE.
+         */
+        const val OEM_TOUCHPAD_SOURCE = 0x20004
+
         fun isHardwareTouchpadEvent(event: MotionEvent): Boolean {
-            if ((event.source and InputDevice.SOURCE_TOUCHPAD) != InputDevice.SOURCE_TOUCHPAD) {
-                return false
+            val eventSource = event.source
+            val deviceSources = event.device?.sources ?: 0
+            val isTouchpadSource =
+                (eventSource and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD
+
+            if (!isTouchpadSource) {
+                // Composite keyboard devices (e.g. HONOR Smart Touch Keyboard)
+                // expose the TOUCHPAD class on the device while their touchpad
+                // delivers synthetic pointer events tagged as MOUSE or the OEM
+                // scroll source. Only those pointer-like sources are treated as
+                // the touchpad, so real screen touches on the same device stay
+                // on the normal touch path.
+                val deviceHasTouchpad =
+                    (deviceSources and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD
+                return deviceHasTouchpad &&
+                    (eventSource == InputDevice.SOURCE_MOUSE ||
+                        eventSource == OEM_TOUCHPAD_SOURCE)
             }
 
-            val deviceSources = event.device?.sources ?: return true
+            // Controller touchpads are handled by ControllerHandler.
             return (deviceSources and InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK &&
                 (deviceSources and InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
         }

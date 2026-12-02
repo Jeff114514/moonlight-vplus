@@ -353,7 +353,6 @@ class TouchInputHandler(private val game: Game) {
                     event.actionMasked == MotionEvent.ACTION_MOVE ||
                     event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
                 ) {
-                    logPointerEvent(event, "native")
                     forwardScrollAxes(event)
                 }
 
@@ -371,11 +370,13 @@ class TouchInputHandler(private val game: Game) {
             return true
         } else if ((eventSource and InputDevice.SOURCE_CLASS_POINTER != 0) ||
             (eventSource and InputDevice.SOURCE_CLASS_POSITION != 0) ||
-            eventSource == InputDevice.SOURCE_MOUSE_RELATIVE
+            eventSource == InputDevice.SOURCE_MOUSE_RELATIVE ||
+            eventSource == NonRootTouchpadHandler.OEM_TOUCHPAD_SOURCE
         ) {
             if (eventSource == InputDevice.SOURCE_MOUSE ||
                 (eventSource and InputDevice.SOURCE_CLASS_POSITION) != 0 ||
                 eventSource == InputDevice.SOURCE_MOUSE_RELATIVE ||
+                eventSource == NonRootTouchpadHandler.OEM_TOUCHPAD_SOURCE ||
                 (event.pointerCount >= 1 &&
                     (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE ||
                         event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
@@ -423,7 +424,9 @@ class TouchInputHandler(private val game: Game) {
                             game.conn?.sendMouseMove(deltaX, deltaY)
                         }
                     }
-                } else if (allowsAbsoluteMouseFallback(game.prefConfig.externalMouseMode, eventSource, event.getToolType(0))) {
+                } else if (eventSource != NonRootTouchpadHandler.OEM_TOUCHPAD_SOURCE &&
+                    allowsAbsoluteMouseFallback(game.prefConfig.externalMouseMode, eventSource, event.getToolType(0))
+                ) {
                     if ((eventSource and InputDevice.SOURCE_CLASS_POSITION) != 0) {
                         val device = event.device
                         if (device != null) {
@@ -449,7 +452,6 @@ class TouchInputHandler(private val game: Game) {
                     event.actionMasked == MotionEvent.ACTION_MOVE ||
                     event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
                 ) {
-                    logPointerEvent(event, "pointer")
                     forwardScrollAxes(event)
                 }
 
@@ -1678,9 +1680,6 @@ class TouchInputHandler(private val game: Game) {
             val units = (vertical * 120f).roundToInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             if (units.toInt() != 0) {
-                LimeLog.info(
-                    "Scroll event: v=$vertical units=$units src=${event.source} action=${event.actionMasked}"
-                )
                 game.conn?.sendMouseHighResScroll(units)
             }
         }
@@ -1689,30 +1688,9 @@ class TouchInputHandler(private val game: Game) {
             val units = (horizontal * 120f).roundToInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             if (units.toInt() != 0) {
-                LimeLog.info(
-                    "Scroll event: h=$horizontal units=$units src=${event.source} action=${event.actionMasked}"
-                )
                 game.conn?.sendMouseHighResHScroll(units)
             }
         }
-    }
-
-    private fun logPointerEvent(event: MotionEvent, tag: String) {
-        if (event.pointerCount < 2 &&
-            event.getAxisValue(MotionEvent.AXIS_VSCROLL) == 0f &&
-            event.getAxisValue(MotionEvent.AXIS_HSCROLL) == 0f
-        ) {
-            return
-        }
-        val tool = if (event.pointerCount > 0) event.getToolType(0) else -1
-        LimeLog.info(
-            "Pointer[$tag]: src=${event.source} action=${event.actionMasked}" +
-                " pointers=${event.pointerCount} tool=$tool" +
-                " v=${event.getAxisValue(MotionEvent.AXIS_VSCROLL)}" +
-                " h=${event.getAxisValue(MotionEvent.AXIS_HSCROLL)}" +
-                " rx=${event.getAxisValue(MotionEvent.AXIS_RELATIVE_X)}" +
-                " ry=${event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)}"
-        )
     }
 
     private fun scaleRelativeTouchpadDelta(event: MotionEvent, deltaX: Float, deltaY: Float): Pair<Short, Short> {
