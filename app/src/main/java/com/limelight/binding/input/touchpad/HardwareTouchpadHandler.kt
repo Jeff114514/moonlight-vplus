@@ -22,6 +22,7 @@ internal class HardwareTouchpadHandler(
     private val activePointerIds = LinkedHashSet<Int>()
     private val scrollScalerX = TouchpadScrollScaler()
     private val scrollScalerY = TouchpadScrollScaler()
+    private val pointerDeltaTracker = PointerDeltaTracker()
     private val pressedButtons = LinkedHashSet<Byte>()
     private val pendingTapUps = HashMap<Byte, Runnable>()
 
@@ -31,6 +32,7 @@ internal class HardwareTouchpadHandler(
     private var physicalButtonUsed = false
     private var hardwareTouchpadReported = false
     private var contactActive = false
+    private var lastMoveEventTime = 0L
     private var lastAverageX = 0f
     private var lastAverageY = 0f
 
@@ -65,6 +67,7 @@ internal class HardwareTouchpadHandler(
                 activePointerIds.add(event.getPointerId(event.actionIndex))
                 contactActive = true
                 resetGestureMotion()
+                seedPointerBaseline(event)
                 val (x, y) = averagePosition(event, -1)
                 gesture.down(event.eventTime, x, y)
             }
@@ -86,7 +89,17 @@ internal class HardwareTouchpadHandler(
                 syncActivePointers(event)
                 val (x, y) = averagePosition(event, -1)
                 val output = gesture.move(event.eventTime, event.pointerCount, x, y)
-                applyOutput(event, output, conn)
+                val directMove = usesPointerAxes(event) ||
+                    (event.source == NonRootTouchpadHandler.OEM_TOUCHPAD_SOURCE &&
+                        event.pointerCount == 1)
+                if (directMove) {
+                    // Movement is driven by the per-sample delta (the system
+                    // pointer behaves the same way), so the tap slop never
+                    // delays or batches the first cursor motion.
+                    sendMove(event, 0f, 0f, conn)
+                } else {
+                    applyOutput(event, output, conn)
+                }
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
@@ -99,10 +112,18 @@ internal class HardwareTouchpadHandler(
 
             MotionEvent.ACTION_UP -> {
                 val (x, y) = averagePosition(event, -1)
+                val directMove = usesPointerAxes(event) ||
+                    (event.source == NonRootTouchpadHandler.OEM_TOUCHPAD_SOURCE &&
+                        event.pointerCount == 1)
+                if (directMove) {
+                    sendMove(event, 0f, 0f, conn)
+                }
                 val output = gesture.up(event.eventTime, x, y)
                 applyOutput(event, output, conn)
                 activePointerIds.clear()
                 contactActive = false
+                pointerDeltaTracker.reset()
+                lastMoveEventTime = 0L
             }
 
             MotionEvent.ACTION_CANCEL -> {
@@ -115,10 +136,14 @@ internal class HardwareTouchpadHandler(
             MotionEvent.ACTION_BUTTON_PRESS,
             MotionEvent.ACTION_BUTTON_RELEASE -> Unit
 
-            MotionEvent.ACTION_HOVER_ENTER,
+            MotionEvent.ACTION_HOVER_ENTER -> seedPointerBaseline(event)
+
             MotionEvent.ACTION_HOVER_MOVE -> sendMove(event, 0f, 0f, conn)
 
-            MotionEvent.ACTION_HOVER_EXIT -> Unit
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                pointerDeltaTracker.reset()
+                lastMoveEventTime = 0L
+            }
 
             else -> return false
         }
@@ -200,6 +225,8 @@ internal class HardwareTouchpadHandler(
         gesture.cancel()
         contactActive = false
         activePointerIds.clear()
+        pointerDeltaTracker.reset()
+        lastMoveEventTime = 0L
         scrollScalerX.reset()
         scrollScalerY.reset()
         remainderX = 0f
@@ -232,13 +259,96 @@ internal class HardwareTouchpadHandler(
         }
     }
 
-    private fun sendMove(event: MotionEvent, gestureX: Float, gestureY: Float, conn: NvConnection) {
-        val relativeX = game.inputCaptureProvider.getRelativeAxisX(event)
-        val relativeY = game.inputCaptureProvider.getRelativeAxisY(event)
-        val rawX = if (relativeX != 0f || relativeY != 0f) relativeX else gestureX
-        val rawY = if (relativeX != 0f || relativeY != 0f) relativeY else gestureY
+    private fun usesPointerAxes(event: MotionEvent): Boolean {
+        return event.source == InputDevice.SOURCE_MOUSE && event.pointerCount == 1
+    }
 
-        val (correctedX, correctedY) = game.prefConfig.mouseAxisCorrection.apply(rawX, rawY)
+    private fun seedPointerBaseline(event: MotionEvent) {
+        lastMoveEventTime = 0L
+        if (usesPointerAxes(event) && (event.getX(0) != 0f || event.getY(0) != 0f)) {
+            pointerDeltaTracker.reset(event.getX(0), event.getY(0))
+        } else {
+            pointerDeltaTracker.reset()
+        }
+    }
+
+    private fun scrollAxisTotal(event: MotionEvent, axis: Int): Float {
+        var total = event.getAxisValue(axis)
+        for (i in 0 until event.historySize) {
+            total += event.getHistoricalAxisValue(axis, i)
+        }
+        return total
+    }
+
+    private fun forwardScrollAxes(event: MotionEvent, conn: NvConnection) {
+        val vertical = scrollAxisTotal(event, MotionEvent.AXIS_VSCROLL)
+        if (vertical != 0f) {
+            val units = (vertical * 120f).roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            if (units.toInt() != 0) {
+                conn.sendMouseHighResScroll(units)
+            }
+        }
+        val horizontal = scrollAxisTotal(event, MotionEvent.AXIS_HSCROLL)
+        if (horizontal != 0f) {
+            val units = (horizontal * 120f).roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            if (units.toInt() != 0) {
+                conn.sendMouseHighResHScroll(units)
+            }
+        }
+    }
+
+    private fun sendMove(event: MotionEvent, gestureX: Float, gestureY: Float, conn: NvConnection) {
+        val usePointerAxes = usesPointerAxes(event)
+        val rawX: Float
+        val rawY: Float
+        if (usePointerAxes) {
+            // AXIS_RELATIVE_* carries the same post-acceleration delta as the
+            // system pointer position but keeps reporting after the pointer
+            // clamps at a screen edge, so the local cursor inherits the system
+            // curve and the full travel range.
+            val relativeX = game.inputCaptureProvider.getRelativeAxisX(event)
+            val relativeY = game.inputCaptureProvider.getRelativeAxisY(event)
+            if (relativeX != 0f || relativeY != 0f) {
+                rawX = relativeX
+                rawY = relativeY
+            } else {
+                val delta = pointerDeltaTracker.update(event.getX(0), event.getY(0))
+                rawX = delta?.first ?: 0f
+                rawY = delta?.second ?: 0f
+            }
+            forwardScrollAxes(event, conn)
+        } else {
+            val relativeX = game.inputCaptureProvider.getRelativeAxisX(event)
+            val relativeY = game.inputCaptureProvider.getRelativeAxisY(event)
+            if (relativeX != 0f || relativeY != 0f) {
+                rawX = relativeX
+                rawY = relativeY
+            } else {
+                rawX = gestureX
+                rawY = gestureY
+            }
+        }
+
+        val accelerated = if (event.source == NonRootTouchpadHandler.OEM_TOUCHPAD_SOURCE) {
+            // Capture suppresses the system pointer, so reproduce its measured
+            // velocity curve on the raw vendor delta.
+            val dtSeconds = if (lastMoveEventTime != 0L) {
+                (event.eventTime - lastMoveEventTime).coerceAtLeast(0L) / 1000f
+            } else {
+                DEFAULT_MOVE_DT_SECONDS
+            }
+            lastMoveEventTime = event.eventTime
+            TouchpadAcceleration.scale(rawX, rawY, dtSeconds)
+        } else {
+            floatArrayOf(rawX, rawY)
+        }
+
+        val (correctedX, correctedY) = game.prefConfig.mouseAxisCorrection.apply(
+            accelerated[0],
+            accelerated[1]
+        )
         val speedPercent = game.prefConfig.hardwareTouchpadPointerSpeedPercent
 
         // The local cursor keeps sub-pixel precision: truncating every sample
@@ -449,5 +559,6 @@ internal class HardwareTouchpadHandler(
 
     private companion object {
         const val TAP_HOLD_MS = 50L
+        const val DEFAULT_MOVE_DT_SECONDS = 0.008f
     }
 }
