@@ -10,6 +10,20 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.limelight.R
 
+/** Maps a cursor position in this view's local space to window space. */
+internal fun cursorLocalToWindow(
+    localX: Float,
+    localY: Float,
+    viewOriginX: Float,
+    viewOriginY: Float,
+    scaleX: Float,
+    scaleY: Float,
+    out: FloatArray
+) {
+    out[0] = viewOriginX + localX * scaleX
+    out[1] = viewOriginY + localY * scaleY
+}
+
 class CursorView : View {
 
     // 网络接收到的光标

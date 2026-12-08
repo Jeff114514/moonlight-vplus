@@ -27,6 +27,8 @@ internal class SurfaceCursorOverlay(private val anchor: View) {
     private var transaction: SurfaceControl.Transaction? = null
     private var visible = false
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val location = IntArray(2)
+    private val windowPosition = FloatArray(2)
 
     fun createIfNeeded(): Boolean {
         if (layer != null) return true
@@ -72,7 +74,16 @@ internal class SurfaceCursorOverlay(private val anchor: View) {
         val sc = layer ?: return
         val tx = transaction ?: return
         try {
-            tx.setPosition(sc, x, y)
+            // The layer is parented to the window root, but x/y are local to the
+            // cursor view. Account for its letterbox offset and pan/zoom scale.
+            anchor.getLocationInWindow(location)
+            cursorLocalToWindow(
+                x, y,
+                location[0].toFloat(), location[1].toFloat(),
+                anchor.scaleX, anchor.scaleY,
+                windowPosition
+            )
+            tx.setPosition(sc, windowPosition[0], windowPosition[1])
             tx.apply()
         } catch (_: Exception) {
         }
