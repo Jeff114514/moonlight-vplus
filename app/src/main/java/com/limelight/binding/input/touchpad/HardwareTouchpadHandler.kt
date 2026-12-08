@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  */
 internal class HardwareTouchpadHandler(
     private val game: Game,
-    private val gesture: HardwareTouchpadGesture = HardwareTouchpadGesture()
+    private val gesture: HardwareTouchpadMotionClassifier = HardwareTouchpadMotionClassifier()
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activePointerIds = LinkedHashSet<Int>()
@@ -247,7 +247,7 @@ internal class HardwareTouchpadHandler(
         pressedButtons.clear()
     }
 
-    private fun applyOutput(event: MotionEvent, output: HardwareTouchpadGesture.Output, conn: NvConnection) {
+    private fun applyOutput(event: MotionEvent, output: HardwareTouchpadMotionClassifier.Output, conn: NvConnection) {
         if (output.scrollX != 0f || output.scrollY != 0f) {
             sendScroll(event, output.scrollX, output.scrollY, conn)
         }

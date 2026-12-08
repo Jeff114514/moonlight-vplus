@@ -1,130 +1,170 @@
 package com.limelight.binding.input.touchpad
 
+import android.view.MotionEvent.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HardwareTouchpadGestureTest {
-    @Test
-    fun `one finger move below tap slop emits nothing`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 0f, 0f)
-        val out = gesture.move(10, 1, 10f, 0f)
-        assertEquals(0f, out.moveX)
-        assertEquals(0f, out.moveY)
+    private val gesture = HardwareTouchpadGesture()
+    private val forwarded = mutableListOf<Int>()
+    private var scrolls = 0
+    private var cancels = 0
+
+    private fun event(action: Int, device: Int = 1, desktop: Boolean = true,
+                      captured: Boolean = false, accepted: Boolean = true,
+                      buttonDown: Boolean = false, cancelAccepted: Boolean = true) {
+        gesture.dispatch(device, action, desktop, captured, buttonDown,
+            sendContacts = {
+                forwarded.add(action)
+                accepted
+            },
+            sendScroll = { scrolls++ },
+            sendCancel = {
+                cancels++
+                cancelAccepted
+            })
     }
 
     @Test
-    fun `one finger move past tap slop emits accumulated then incremental`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 0f, 0f)
-        gesture.move(10, 1, 10f, 0f)
-        val first = gesture.move(20, 1, 30f, 0f)
-        assertEquals(30f, first.moveX)
-        assertEquals(0f, first.moveY)
-        val second = gesture.move(30, 1, 40f, 0f)
-        assertEquals(10f, second.moveX)
+    fun desktopForwardsThreeContactsWithoutCaptureAndSuppressesSameDeviceScroll() {
+        val start = listOf(ACTION_DOWN, ACTION_POINTER_DOWN, ACTION_POINTER_DOWN, ACTION_MOVE)
+        start.forEach { event(it) }
+        assertTrue(gesture.ownsContacts(1))
+        assertFalse(gesture.ownsContacts(2))
+        event(ACTION_SCROLL)
+        event(ACTION_SCROLL, device = 2)
+        assertEquals(1, scrolls)
+
+        val end = listOf(ACTION_POINTER_UP, ACTION_POINTER_UP, ACTION_UP)
+        end.forEach { event(it) }
+        assertEquals(start + end, forwarded)
+        assertFalse(gesture.ownsContacts(1))
+        event(ACTION_SCROLL)
+        assertEquals(2, scrolls)
+        assertEquals(0, cancels)
     }
 
     @Test
-    fun `one finger tap emits left click`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 10f, 10f)
-        val out = gesture.up(100, 11f, 11f)
-        assertTrue(out.leftClick)
-        assertFalse(out.rightClick)
+    fun rejectedRawContactsLeaveSystemScrollingAvailable() {
+        event(ACTION_DOWN, accepted = false)
+        event(ACTION_POINTER_DOWN)
+        event(ACTION_MOVE)
+        event(ACTION_SCROLL)
+        event(ACTION_UP)
+        assertEquals(listOf(ACTION_DOWN), forwarded)
+        assertEquals(1, scrolls)
     }
 
     @Test
-    fun `tap after movement emits no click`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 0f, 0f)
-        gesture.move(20, 1, 30f, 0f)
-        val out = gesture.up(100, 30f, 0f)
-        assertFalse(out.leftClick)
+    fun captureForwardsMultiFingerContactsEvenWithoutAnAcceptedDown() {
+        for (failedDown in listOf(false, true)) {
+            forwarded.clear()
+            if (failedDown) event(ACTION_DOWN, desktop = false, captured = true, accepted = false)
+            val remaining = listOf(ACTION_POINTER_DOWN, ACTION_POINTER_DOWN, ACTION_MOVE,
+                ACTION_POINTER_UP, ACTION_POINTER_UP, ACTION_UP)
+            remaining.forEach { event(it, desktop = false, captured = true) }
+            assertEquals((if (failedDown) listOf(ACTION_DOWN) else emptyList()) + remaining, forwarded)
+            assertFalse(gesture.ownsContacts(1))
+        }
+        assertEquals(0, cancels)
     }
 
     @Test
-    fun `two finger move emits scroll not move`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 10f, 10f)
-        gesture.pointerDown(10, 50f, 50f)
-        gesture.move(20, 2, 50f, 60f)
-        val out = gesture.move(30, 2, 50f, 75f)
-        assertEquals(0f, out.moveX)
-        assertEquals(0f, out.moveY)
-        assertEquals(15f, out.scrollY)
-        val next = gesture.move(40, 2, 50f, 85f)
-        assertEquals(10f, next.scrollY)
+    fun captureKeepsForwardingAfterFailedMoveAndCleansUpOnRelease() {
+        event(ACTION_POINTER_DOWN, desktop = false, captured = true)
+        event(ACTION_MOVE, desktop = false, captured = true, accepted = false)
+        event(ACTION_MOVE, desktop = false, captured = true, device = 2)
+        event(ACTION_POINTER_DOWN, desktop = false, captured = true)
+        event(ACTION_MOVE, desktop = false, captured = true)
+        assertEquals(listOf(ACTION_POINTER_DOWN, ACTION_MOVE, ACTION_POINTER_DOWN, ACTION_MOVE), forwarded)
+        assertEquals(0, cancels)
+        event(ACTION_MOVE, desktop = false)
+        event(ACTION_CANCEL)
+        assertEquals(1, cancels)
+        assertFalse(gesture.ownsContacts(1))
     }
 
     @Test
-    fun `two finger tap emits right click`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 10f, 10f)
-        gesture.pointerDown(20, 20f, 20f)
-        gesture.pointerUp(80, 20f, 20f)
-        val out = gesture.up(100, 20f, 20f)
-        assertTrue(out.rightClick)
-        assertFalse(out.leftClick)
+    fun losingCaptureCancelsOnceAndDesktopWaitsForANewDown() {
+        event(ACTION_DOWN, desktop = false, captured = true)
+        event(ACTION_POINTER_DOWN, desktop = false, captured = true)
+        event(ACTION_MOVE, desktop = false)
+        event(ACTION_SCROLL, desktop = false)
+        event(ACTION_POINTER_UP)
+        event(ACTION_UP)
+        assertEquals(listOf(ACTION_DOWN, ACTION_POINTER_DOWN), forwarded)
+        assertEquals(1, cancels)
+        assertEquals(0, scrolls)
+        event(ACTION_DOWN)
+        assertTrue(gesture.ownsContacts(1))
     }
 
     @Test
-    fun `two finger tap with separated fingers emits right click`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 10f, 10f)
-        gesture.pointerDown(20, 70f, 70f)
-        // ACTION_POINTER_UP reports the average of the remaining pointers.
-        gesture.pointerUp(80, 10f, 10f)
-        val out = gesture.up(100, 10f, 10f)
-        assertTrue(out.rightClick)
-        assertFalse(out.leftClick)
+    fun explicitReleaseAndLateCancelOnlyEndTheOwnedGestureOnce() {
+        event(ACTION_DOWN)
+        event(ACTION_CANCEL, device = 2)
+        assertTrue(gesture.ownsContacts(1))
+        gesture.cancel {
+            cancels++
+            true
+        }
+        event(ACTION_CANCEL)
+        event(ACTION_MOVE)
+        assertEquals(1, cancels)
+        assertEquals(listOf(ACTION_DOWN), forwarded)
+        assertFalse(gesture.ownsContacts(1))
     }
 
     @Test
-    fun `two finger scroll then one finger move resumes cursor`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 0f, 0f)
-        gesture.pointerDown(10, 50f, 50f)
-        gesture.move(20, 2, 50f, 70f)
-        gesture.move(30, 2, 50f, 90f)
-        // Second finger lifts; ACTION_POINTER_UP reports the remaining pointer.
-        gesture.pointerUp(40, 0f, 0f)
-        gesture.move(50, 1, 10f, 0f)
-        val out = gesture.move(60, 1, 40f, 0f)
-        assertEquals(30f, out.moveX)
-        assertEquals(0f, out.moveY)
+    fun failedPointerTransitionsCancelBeforeAnyRemainingMoves() {
+        for (failedAction in listOf(ACTION_POINTER_DOWN, ACTION_POINTER_UP)) {
+            forwarded.clear()
+            cancels = 0
+            event(ACTION_DOWN)
+            event(ACTION_POINTER_DOWN)
+            event(failedAction, accepted = false)
+            event(ACTION_MOVE)
+            event(ACTION_UP)
+            assertEquals(listOf(ACTION_DOWN, ACTION_POINTER_DOWN, failedAction), forwarded)
+            assertEquals(1, cancels)
+        }
     }
 
     @Test
-    fun `two finger scroll then one finger lift does not click`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 0f, 0f)
-        gesture.pointerDown(10, 50f, 50f)
-        gesture.move(20, 2, 50f, 70f)
-        gesture.pointerUp(30, 0f, 0f)
-        gesture.move(40, 1, 10f, 0f)
-        val out = gesture.up(50, 10f, 0f)
-        assertFalse(out.leftClick)
-        assertFalse(out.rightClick)
+    fun standaloneButtonIsReleasedWhenCaptureEnds() {
+        event(ACTION_BUTTON_PRESS, buttonDown = true)
+        assertFalse(gesture.ownsContacts(1))
+        event(ACTION_CANCEL, device = 2)
+        assertEquals(0, cancels)
+        event(ACTION_MOVE, desktop = false)
+        event(ACTION_CANCEL)
+        assertEquals(1, cancels)
     }
 
     @Test
-    fun `cancel clears pending click`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 10f, 10f)
-        gesture.cancel()
-        val out = gesture.up(100, 10f, 10f)
-        assertFalse(out.leftClick)
-        assertFalse(out.rightClick)
+    fun lastFingerUpPreservesHeldButtonUntilReleaseOrCancel() {
+        event(ACTION_DOWN)
+        event(ACTION_BUTTON_PRESS, buttonDown = true)
+        event(ACTION_UP, buttonDown = true)
+        assertFalse(gesture.ownsContacts(1))
+        event(ACTION_CANCEL)
+        assertEquals(1, cancels)
+        event(ACTION_BUTTON_PRESS, buttonDown = true)
+        event(ACTION_BUTTON_RELEASE)
+        event(ACTION_CANCEL)
+        assertEquals(1, cancels)
     }
 
     @Test
-    fun `slow tap times out`() {
-        val gesture = HardwareTouchpadGesture()
-        gesture.down(0, 10f, 10f)
-        val out = gesture.up(400, 10f, 10f)
-        assertFalse(out.leftClick)
+    fun failedReleaseRetriesCancelBeforeStartingAnotherGesture() {
+        event(ACTION_BUTTON_PRESS, buttonDown = true)
+        event(ACTION_BUTTON_RELEASE, accepted = false, cancelAccepted = false)
+        event(ACTION_DOWN, cancelAccepted = false)
+        event(ACTION_DOWN)
+        assertEquals(listOf(ACTION_BUTTON_PRESS, ACTION_BUTTON_RELEASE, ACTION_DOWN), forwarded)
+        assertEquals(3, cancels)
+        assertTrue(gesture.ownsContacts(1))
     }
 }
