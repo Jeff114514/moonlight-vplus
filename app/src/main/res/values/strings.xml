@@ -14,7 +14,7 @@
 
     <!-- PC view menu entries -->
     <string name="pcview_menu_header_online">Online</string>
-    <string name="pcview_menu_header_offline">Offline</string>
+    <string name="pcview_menu_header_offline">Not currently reachable</string>
     <string name="pcview_menu_header_unknown">Refreshing</string>
     <string name="pcview_menu_app_list">View All Apps</string>
 
@@ -142,6 +142,7 @@
     <string name="help">Help</string>
     <string name="delete_pc_msg">Are you sure you want to delete this PC?</string>
     <string name="slow_connection_msg">Slow connection to PC\nReduce your bitrate</string>
+    <string name="stream_network_unstable">Unstable network</string>
     <string name="poor_connection_msg">Poor connection to PC</string>
     <string name="perf_overlay_streamdetails">Video stream: %1$s %2$.2f FPS</string>
     <string name="perf_overlay_decoder">Decoder: %1$s</string>
@@ -959,6 +960,7 @@
     <string name="crown_store_profile_active">Active</string>
     <string name="crown_store_legacy_tool_summary">Restore a Crown profile from a legacy .mdat file.</string>
     <string name="crown_store_action_open">Open</string>
+    <string name="crown_store_action_edit">Edit</string>
     <string name="crown_store_action_import_package">Import package</string>
     <string name="crown_store_action_refresh">Refresh</string>
     <string name="crown_store_search_hint">Search crowns</string>
@@ -2143,7 +2145,7 @@ Tap again to replace it.</string>
     <string name="wheel_select_group_title">Select Group Button</string>
     <string name="wheel_new_group_created">New group button created and linked. Configure it next.</string>
     <string name="wheel_section_title">Section %1$d</string>
-    <string name="easytier_panel_title">EasyTier</string>
+    <string name="easytier_panel_title">Manual networking</string>
     <string name="easytier_status_running">Running</string>
     <string name="easytier_status_stopped">Stopped or connecting</string>
     <string name="easytier_pill_running">Running</string>

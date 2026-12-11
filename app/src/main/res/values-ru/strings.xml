@@ -832,6 +832,7 @@
     <string name="crown_store_profile_active">Активен</string>
     <string name="crown_store_legacy_tool_summary">Восстановить профиль Crown из старого файла .mdat.</string>
     <string name="crown_store_action_open">Открыть</string>
+    <string name="crown_store_action_edit">Изменить</string>
     <string name="crown_store_action_import_package">Импорт пакета</string>
     <string name="crown_store_action_refresh">Обновить</string>
     <string name="crown_store_action_import_profile">Добавить себе</string>
@@ -1732,7 +1733,7 @@
     <string name="wheel_select_group_title">Выберите группу</string>
     <string name="wheel_new_group_created">Группа создана и привязана. Настройте её.</string>
     <string name="wheel_section_title">Сектор %1$d</string>
-    <string name="easytier_panel_title">EasyTier</string>
+    <string name="easytier_panel_title">Ручная настройка сети</string>
     <string name="easytier_status_running">Работает</string>
     <string name="easytier_status_stopped">Остановлен или подключается</string>
     <string name="easytier_pill_running">Работает</string>

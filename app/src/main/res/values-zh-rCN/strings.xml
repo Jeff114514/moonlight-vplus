@@ -98,6 +98,7 @@
     <string name="help"> 帮助 </string>
     <string name="delete_pc_msg"> 你确定要删除这台电脑？ </string>
     <string name="slow_connection_msg"> 与电脑连接过慢。\n 请降低码率。</string>
+    <string name="stream_network_unstable">网络不稳</string>
     <string name="poor_connection_msg"> 与电脑连接不良。</string>
     <string name="perf_overlay_decoder">解码器： %1$s</string>
     <string name="perf_overlay_incomingfps">网络接收帧数： %1$.2f FPS</string>
@@ -643,7 +644,7 @@
     <string name="sunshine_webui_auth_pass_hint">密码</string>
     <string name="about_dialog_official_site">访问官网</string>
     <string name="pcview_menu_header_unknown">刷新中</string>
-    <string name="pcview_menu_header_offline">离线</string>
+    <string name="pcview_menu_header_offline">当前未连通</string>
     <string name="pcview_menu_header_online">在线</string>
     <string name="resolution_prefix_native">原生</string>
     <string name="text_native_res_dialog">流媒体服务器可能不支持原始分辨率或者 FPS。您可能需要手动为主机配置匹配的自定义显示模式。
@@ -1889,6 +1890,7 @@
     <string name="crown_store_profile_active">当前使用</string>
     <string name="crown_store_legacy_tool_summary">从旧版 .mdat 文件恢复王冠配置。</string>
     <string name="crown_store_action_open">打开</string>
+    <string name="crown_store_action_edit">编辑</string>
     <string name="crown_store_action_import_package">导入分享包</string>
     <string name="crown_store_action_refresh">刷新一下</string>
     <string name="crown_store_search_hint">搜索王冠</string>
@@ -2069,7 +2071,7 @@
     <string name="wheel_select_group_title">选择一个组按键</string>
     <string name="wheel_new_group_created">新组按键已创建并关联，请进行配置</string>
     <string name="wheel_section_title">分区 %1$d</string>
-    <string name="easytier_panel_title">EasyTier 控制面板</string>
+    <string name="easytier_panel_title">手动组网</string>
     <string name="easytier_status_running">服务正在运行</string>
     <string name="easytier_status_stopped">服务未运行或正在连接</string>
     <string name="easytier_pill_running">运行</string>
