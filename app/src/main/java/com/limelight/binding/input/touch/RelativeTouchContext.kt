@@ -113,6 +113,7 @@ class RelativeTouchContext(
 
     // 本地光标渲染器 - 用于显示虚拟鼠标光标
     private var localCursorRenderer: LocalCursorRenderer? = null
+    private var onLocalPointerInput: (() -> Unit)? = null
     // 是否启用本地光标渲染
     private var enableLocalCursorRendering = true
 
@@ -147,7 +148,13 @@ class RelativeTouchContext(
     /**
      * 初始化本地光标渲染器
      */
-    fun initializeLocalCursorRenderer(cursorOverlay: CursorView, width: Int, height: Int) {
+    fun initializeLocalCursorRenderer(
+        cursorOverlay: CursorView,
+        width: Int,
+        height: Int,
+        onInput: () -> Unit
+    ) {
+        onLocalPointerInput = onInput
         val renderer = localCursorRenderer
         if (renderer == null) {
             localCursorRenderer = LocalCursorRenderer(cursorOverlay, width, height)
@@ -588,6 +595,7 @@ class RelativeTouchContext(
     private fun sendDragMove(deltaX: Int, deltaY: Int) {
         val renderer = localCursorRenderer
         if (renderer != null && this.enableLocalCursorRendering) {
+            onLocalPointerInput?.invoke()
             renderer.updateCursorPosition(deltaX.toFloat(), deltaY.toFloat())
             val absPos = renderer.getCursorAbsolutePosition()
             conn.sendMousePosition(

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.LruCache
 import android.view.Gravity
 import android.view.PointerIcon
@@ -87,6 +88,9 @@ class CursorServiceManager(
     private var hardwareTouchpadRenderer: LocalCursorRenderer? = null
     private var lastShapePixels: ByteArray? = null
     private var lastRequestedVisible: Boolean? = null
+    private var localModeSuspended = false
+    private var localModeIdleTimeout: Runnable? = null
+    private var lastLocalInputUptime = 0L
 
     fun setExternalDisplayActive(active: Boolean) {
         if (externalDisplayActive == active) return
@@ -119,6 +123,7 @@ class CursorServiceManager(
     }
 
     fun moveHardwareTouchpadCursor(deltaX: Float, deltaY: Float): FloatArray? {
+        noteLocalPointerInput()
         val renderer = hardwareTouchpadRenderer ?: return null
         if (!shouldRenderOverlay()) return null
         renderer.updateCursorPosition(deltaX, deltaY)
@@ -130,7 +135,9 @@ class CursorServiceManager(
 
         for (context in relativeTouchContextMap) {
             if (context is RelativeTouchContext) {
-                context.initializeLocalCursorRenderer(cursorOverlay, width, height)
+                context.initializeLocalCursorRenderer(cursorOverlay, width, height) {
+                    noteLocalPointerInput()
+                }
                 context.setEnableLocalCursorRendering(shouldRenderOverlay())
             }
         }
@@ -172,6 +179,8 @@ class CursorServiceManager(
 
     fun onConnectionStarted() {
         connected = true
+        localModeSuspended = false
+        cancelLocalModeIdleTimeout()
         loggedUnsupportedHost = false
         sessionGeneration.incrementAndGet()
         clearCursorState()
@@ -284,6 +293,7 @@ class CursorServiceManager(
 
     /** Shows the host cursor for touch because Android only draws PointerIcon for real pointers. */
     fun showTouchCursorAt(x: Float, y: Float) {
+        noteLocalPointerInput()
         if (!localModeActive || !prefConfig.usesSystemMousePointer || cursorOverlay == null) return
 
         touchCursorVisible = true
@@ -308,9 +318,11 @@ class CursorServiceManager(
 
         connected = false
         localModeActive = false
+        localModeSuspended = false
         touchCursorVisible = false
         sessionGeneration.incrementAndGet()
         cancelCursorUpdateTimeout()
+        cancelLocalModeIdleTimeout()
         clearCursorState()
         updateRelativeCursorRenderers()
         restoreDefaultCursor()
@@ -327,6 +339,7 @@ class CursorServiceManager(
     fun isServiceRunning(): Boolean = localModeActive
 
     private fun shouldUseLocalMode(): Boolean {
+        if (localModeSuspended) return false
         return CursorModePolicy.shouldUseLocalMode(
             nativePointerSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
             nativePointerEnabled = prefConfig.usesSystemMousePointer,
@@ -357,6 +370,7 @@ class CursorServiceManager(
 
         if (!shouldUseLocal) {
             cancelCursorUpdateTimeout()
+            cancelLocalModeIdleTimeout()
             if (localModeActive) {
                 MoonBridge.setCursorMode(MoonBridge.LI_CURSOR_MODE_VIDEO)
             }
@@ -388,6 +402,7 @@ class CursorServiceManager(
             showPlaceholderSystemCursor()
             updateRelativeCursorRenderers()
             scheduleCursorUpdateTimeout()
+            scheduleLocalModeIdleTimeout()
             LimeLog.info("Cursor: local rendering mode enabled")
         } else {
             localModeActive = false
@@ -406,6 +421,80 @@ class CursorServiceManager(
                 uiCallback.onLocalCursorFallback()
             }
         }
+    }
+
+    /**
+     * Records client pointer input. After a quiet period the local cursor steps
+     * aside so the host can draw its own pointer again (for the host's mouse).
+     */
+    private fun noteLocalPointerInput() {
+        if (!connected || destroyed) return
+        if (localModeSuspended) {
+            resumeLocalModeAfterIdle()
+        }
+        scheduleLocalModeIdleTimeout()
+    }
+
+    /**
+     * Restores local rendering before the host acknowledges the mode switch, so
+     * the first touch after an idle fallback is not delayed by a round trip.
+     */
+    private fun resumeLocalModeAfterIdle() {
+        localModeSuspended = false
+        if (localModeActive) return
+
+        localModeActive = true
+        cursorStateKnown = currentShapeId != null
+        hostCursorVisible = currentShapeId != null
+        updateRelativeCursorRenderers()
+        postApplyCurrentCursor()
+
+        if (MoonBridge.setCursorMode(MoonBridge.LI_CURSOR_MODE_LOCAL) != MoonBridge.LI_CURSOR_MODE_OK) {
+            localModeActive = false
+            localModeSuspended = true
+            hostCursorVisible = false
+            updateRelativeCursorRenderers()
+            restoreDefaultCursor()
+            return
+        }
+        scheduleCursorUpdateTimeout()
+    }
+
+    private fun scheduleLocalModeIdleTimeout() {
+        if (!localModeActive) {
+            cancelLocalModeIdleTimeout()
+            return
+        }
+        // Touchpads report at up to 120 Hz. Keep a single pending check and only
+        // move the timestamp here, instead of re-posting a Runnable per sample.
+        lastLocalInputUptime = SystemClock.uptimeMillis()
+        if (localModeIdleTimeout != null) return
+        localModeIdleTimeout = localModeIdleCheck
+        mainHandler.postDelayed(localModeIdleCheck, LOCAL_MODE_IDLE_TIMEOUT_MS)
+    }
+
+    private val localModeIdleCheck = object : Runnable {
+        override fun run() {
+            localModeIdleTimeout = null
+            if (!connected || destroyed || !localModeActive) return
+            val idle = SystemClock.uptimeMillis() - lastLocalInputUptime
+            if (idle >= LOCAL_MODE_IDLE_TIMEOUT_MS) {
+                // The host's own mouse can move while local rendering is active,
+                // but its events never reach us. Let the host draw the cursor
+                // again so that pointer stays visible.
+                localModeSuspended = true
+                reconcileCursorMode()
+                LimeLog.info("Cursor: idle, switching back to host cursor")
+            } else {
+                localModeIdleTimeout = this
+                mainHandler.postDelayed(this, LOCAL_MODE_IDLE_TIMEOUT_MS - idle)
+            }
+        }
+    }
+
+    private fun cancelLocalModeIdleTimeout() {
+        localModeIdleTimeout?.let(mainHandler::removeCallbacks)
+        localModeIdleTimeout = null
     }
 
     private fun scheduleCursorUpdateTimeout() {
@@ -602,6 +691,7 @@ class CursorServiceManager(
     companion object {
         private const val MAX_CURSOR_DIMENSION = 256
         private const val CURSOR_UPDATE_TIMEOUT_MS = 1500L
+        private const val LOCAL_MODE_IDLE_TIMEOUT_MS = 2000L
         private const val SOURCE_CURSOR_CACHE_KB = 8 * 1024
         private const val RENDERED_CURSOR_CACHE_KB = 8 * 1024
     }
